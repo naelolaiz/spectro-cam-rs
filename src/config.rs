@@ -139,9 +139,9 @@ impl Default for ViewConfig {
     fn default() -> Self {
         Self {
             image_scale: 0.25,
-            draw_spectrum_r: true,
-            draw_spectrum_g: true,
-            draw_spectrum_b: true,
+            draw_spectrum_r: false,
+            draw_spectrum_g: false,
+            draw_spectrum_b: false,
             draw_spectrum_combined: true,
             draw_color_polygons: true,
             draw_peaks: true,

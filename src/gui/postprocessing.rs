@@ -60,9 +60,19 @@ impl PostProcessingWindow {
                         .text("Peaks/Dips Filter Window"),
                 );
                 ui.separator();
-                ui.checkbox(
-                    &mut config.view_config.draw_color_polygons,
-                    "Show colors under spectrum",
+                ui.horizontal(|ui| {
+                    ui.label("Channels:");
+                    ui.checkbox(&mut config.view_config.draw_spectrum_r, "R");
+                    ui.checkbox(&mut config.view_config.draw_spectrum_g, "G");
+                    ui.checkbox(&mut config.view_config.draw_spectrum_b, "B");
+                    ui.checkbox(&mut config.view_config.draw_spectrum_combined, "Sum");
+                });
+                ui.add_enabled(
+                    config.view_config.draw_spectrum_combined,
+                    egui::Checkbox::new(
+                        &mut config.view_config.draw_color_polygons,
+                        "Show colors under spectrum",
+                    ),
                 );
             });
     }

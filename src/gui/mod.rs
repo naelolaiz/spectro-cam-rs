@@ -193,13 +193,20 @@ impl SpectrometerGui {
                         );
                     }
                     if self.config.view_config.draw_spectrum_combined {
+                        let combined = self
+                            .spectrum_container
+                            .get_spectrum_channel(3, &self.config);
                         if self.config.view_config.draw_color_polygons {
-                            for polygon in self.get_spectrum_color_polygons() {
+                            for polygon in Self::spectrum_color_polygons(&combined) {
                                 plot_ui.polygon(polygon);
                             }
                         }
+                        let points = combined
+                            .into_iter()
+                            .map(|sp| [sp.wavelength as f64, sp.value as f64])
+                            .collect::<Vec<_>>();
                         plot_ui.line(
-                            self.get_spectrum_line(3)
+                            Line::new("Spectrum line 3", points)
                                 .color(Color32::LIGHT_GRAY)
                                 .name("sum"),
                         );
@@ -275,23 +282,31 @@ impl SpectrometerGui {
         Line::new(format!("Spectrum line {index}"), points)
     }
 
-    fn get_spectrum_color_polygons(&self) -> Vec<Polygon<'_>> {
-        self.spectrum_container
-            .get_spectrum_channel(3, &self.config)
-            .as_slice()
+    fn spectrum_color_polygons(spectrum: &[SpectrumPoint]) -> Vec<Polygon<'static>> {
+        spectrum
             .windows(2)
-            .map(|w| {
-                Polygon::new(
-                    "Spectrum colors",
-                    vec![
-                        [w[0].wavelength as f64, 0.0],
-                        [w[0].wavelength as f64, w[0].value as f64],
-                        [w[1].wavelength as f64, w[1].value as f64],
-                        [w[1].wavelength as f64, 0.0],
-                    ],
+            .enumerate()
+            .filter_map(|(i, w)| {
+                let wavelength = 0.5 * (w[0].wavelength + w[1].wavelength);
+                let color = wavelength_to_color(wavelength);
+                if color == Color32::TRANSPARENT {
+                    return None;
+                }
+                Some(
+                    Polygon::new(
+                        "",
+                        vec![
+                            [w[0].wavelength as f64, 0.0],
+                            [w[0].wavelength as f64, w[0].value as f64],
+                            [w[1].wavelength as f64, w[1].value as f64],
+                            [w[1].wavelength as f64, 0.0],
+                        ],
+                    )
+                    .id(egui::Id::new(("spectrum_color", i)))
+                    .fill_color(color)
+                    .stroke(Stroke::new(0.0_f32, Color32::TRANSPARENT))
+                    .allow_hover(false),
                 )
-                .fill_color(wavelength_to_color(w[0].wavelength))
-                .stroke(Stroke::new(0.0, Color32::TRANSPARENT))
             })
             .collect()
     }

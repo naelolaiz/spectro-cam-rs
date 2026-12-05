@@ -4,17 +4,34 @@ use palette::{IntoColor, Srgb, Xyz, white_point::D65};
 const ALPHA: u8 = 60;
 
 pub fn wavelength_to_color(wavelength: f32) -> Color32 {
-    if (wavelength as u16) < LUT_BASE_WAVELENGTH
-        || (wavelength as u16) >= LUT_BASE_WAVELENGTH + WAVELENGTH_COLOR_LUT.len() as u16
+    let max_wavelength = (LUT_BASE_WAVELENGTH as usize + WAVELENGTH_COLOR_LUT.len() - 1) as f32;
+    if !wavelength.is_finite()
+        || wavelength < LUT_BASE_WAVELENGTH as f32
+        || wavelength > max_wavelength
     {
-        return Color32::from_rgba_unmultiplied(0, 0, 0, ALPHA);
+        return Color32::TRANSPARENT;
     }
 
-    let rgb: Srgb =
-        WAVELENGTH_COLOR_LUT[(wavelength as u16 - LUT_BASE_WAVELENGTH) as usize].into_color();
+    let offset = wavelength - LUT_BASE_WAVELENGTH as f32;
+    let idx = offset.floor() as usize;
+    let frac = offset - idx as f32;
+
+    let xyz = if idx + 1 < WAVELENGTH_COLOR_LUT.len() {
+        let a = WAVELENGTH_COLOR_LUT[idx];
+        let b = WAVELENGTH_COLOR_LUT[idx + 1];
+        Xyz::new(
+            a.x + (b.x - a.x) * frac,
+            a.y + (b.y - a.y) * frac,
+            a.z + (b.z - a.z) * frac,
+        )
+    } else {
+        WAVELENGTH_COLOR_LUT[idx]
+    };
+
+    let rgb: Srgb = xyz.into_color();
     let rgb: Srgb<u8> = rgb.into();
 
-    Color32::from_rgba_unmultiplied(rgb.red, rgb.green, rgb.blue, 60)
+    Color32::from_rgba_unmultiplied(rgb.red, rgb.green, rgb.blue, ALPHA)
 }
 
 const LUT_BASE_WAVELENGTH: u16 = 390;
@@ -466,3 +483,45 @@ const WAVELENGTH_COLOR_LUT: [Xyz<D65, f32>; 441] = [
     Xyz::new(1.867268E-06, 7.470770E-07, 0.000000E+00),
     Xyz::new(1.762465E-06, 7.053860E-07, 0.000000E+00),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn out_of_range_returns_transparent() {
+        for wl in [0.0, 389.9, 830.1, -100.0, f32::NAN, f32::INFINITY] {
+            assert_eq!(wavelength_to_color(wl), Color32::TRANSPARENT);
+        }
+    }
+
+    #[test]
+    fn boundary_wavelengths_valid() {
+        for wl in [390.0, 830.0] {
+            let color = wavelength_to_color(wl);
+            assert_eq!(color.a(), ALPHA);
+        }
+    }
+
+    #[test]
+    fn mid_spectrum_dominant_hues() {
+        let blue = wavelength_to_color(450.0);
+        assert!(blue.b() > blue.r() && blue.b() > blue.g());
+
+        let green = wavelength_to_color(530.0);
+        assert!(green.g() > green.r() && green.g() > green.b());
+
+        let red = wavelength_to_color(640.0);
+        assert!(red.r() > red.g() && red.r() > red.b());
+    }
+
+    #[test]
+    fn fractional_interpolation() {
+        let c0 = wavelength_to_color(500.0);
+        let cm = wavelength_to_color(500.5);
+        let c1 = wavelength_to_color(501.0);
+        assert_eq!(cm.a(), ALPHA);
+        assert!(cm.g() >= c0.g().min(c1.g()) && cm.g() <= c0.g().max(c1.g()));
+        assert!(cm.b() >= c0.b().min(c1.b()) && cm.b() <= c0.b().max(c1.b()));
+    }
+}
