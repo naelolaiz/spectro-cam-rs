@@ -383,7 +383,7 @@ impl SpectrometerGui {
                 Color32::LIGHT_BLUE
             })
             .filled(true)
-            .radius(5.),
+            .radius(5.0_f32),
             peak_dip_labels,
         );
         (peaks, peak_labels)

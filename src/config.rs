@@ -433,4 +433,59 @@ mod tests {
         assert_eq!(ic.window.offset, Vec2::new(100., 50.));
         assert_eq!(ic.window.size, Vec2::new(400., 350.));
     }
+
+    #[test]
+    fn reference_config_unsorted_and_duplicate_wavelengths() {
+        let rc = ReferenceConfig {
+            reference: Some(vec![
+                SpectrumPoint {
+                    wavelength: 200.,
+                    value: 4.,
+                },
+                SpectrumPoint {
+                    wavelength: 150.,
+                    value: 2.,
+                },
+                SpectrumPoint {
+                    wavelength: 150.,
+                    value: 3.,
+                },
+                SpectrumPoint {
+                    wavelength: 100.,
+                    value: 1.,
+                },
+            ]),
+            scale: 2.0,
+        };
+
+        assert_eq!(rc.get_value_at_wavelength(50.), Some(0.0));
+        assert_eq!(rc.get_value_at_wavelength(100.), Some(2.0));
+        assert_eq!(rc.get_value_at_wavelength(125.), Some(3.0));
+        assert_eq!(rc.get_value_at_wavelength(150.), Some(4.0));
+        assert_eq!(rc.get_value_at_wavelength(200.), Some(8.0));
+        assert_eq!(rc.get_value_at_wavelength(250.), Some(0.0));
+    }
+
+    #[test]
+    fn spectrum_calibration_degenerate_indices() {
+        let mut s = SpectrumCalibration::default();
+        s.high.index = s.low.index;
+        let wl = s.get_wavelength_from_index(100);
+        assert!(wl.is_finite());
+        assert_eq!(wl, s.low.wavelength as f32);
+    }
+
+    #[test]
+    fn image_config_clamp_edge_cases() {
+        let mut ic = ImageConfig {
+            window: SpectrumWindow {
+                offset: Vec2::new(900., 700.),
+                size: Vec2::new(0., 0.),
+            },
+            flip: false,
+        };
+        ic.clamp(640., 480.);
+        assert_eq!(ic.window.offset, Vec2::new(639., 479.));
+        assert_eq!(ic.window.size, Vec2::new(1., 1.));
+    }
 }

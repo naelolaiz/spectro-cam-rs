@@ -1,8 +1,9 @@
-use criterion::*;
+use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use image::RgbImage;
 use spectro_cam_rs::config::{Linearize, ReferenceConfig, SpectrometerConfig};
 use spectro_cam_rs::spectrum::{SpectrumCalculator, SpectrumContainer, SpectrumRgb};
 use spectro_cam_rs::tungsten_halogen::reference_from_filament_temp;
+use std::hint::black_box;
 
 fn spectrum_calculator_bench(c: &mut Criterion) {
     let window = RgbImage::new(1000, 20);

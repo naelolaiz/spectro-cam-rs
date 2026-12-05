@@ -70,7 +70,7 @@ impl CameraWindow {
                         painter.rect_stroke(
                             window_rect,
                             CornerRadius::ZERO,
-                            Stroke::new(2., Color32::GOLD),
+                            Stroke::new(2.0_f32, Color32::GOLD),
                             egui::StrokeKind::Middle,
                         );
                     });

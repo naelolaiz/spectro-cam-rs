@@ -394,4 +394,87 @@ mod tests {
 
         assert_eq!(spectrum_container.get_spectrum_max_value(), Some(0.5));
     }
+
+    #[test]
+    fn process_window_averages_rgb_and_handles_empty() {
+        let empty = ImageBuffer::<Rgb<u8>, Vec<u8>>::new(0, 0);
+        let empty_spec = SpectrumCalculator::process_window(&empty);
+        assert_eq!(empty_spec.ncols(), 0);
+
+        let mut img = ImageBuffer::new(2, 2);
+        img.put_pixel(0, 0, Rgb([255, 0, 0]));
+        img.put_pixel(0, 1, Rgb([0, 255, 0]));
+        img.put_pixel(1, 0, Rgb([0, 0, 255]));
+        img.put_pixel(1, 1, Rgb([255, 255, 255]));
+
+        let spec = SpectrumCalculator::process_window(&img);
+        let denom = (2 * u8::MAX as u32 * 3) as f32;
+        assert_eq!(spec.ncols(), 2);
+        assert!((spec[(0, 0)] - 255.0 / denom).abs() < f32::EPSILON);
+        assert!((spec[(1, 0)] - 255.0 / denom).abs() < f32::EPSILON);
+        assert!((spec[(2, 0)] - 0.0).abs() < f32::EPSILON);
+        assert!((spec[(0, 1)] - 255.0 / denom).abs() < f32::EPSILON);
+        assert!((spec[(1, 1)] - 255.0 / denom).abs() < f32::EPSILON);
+        assert!((spec[(2, 1)] - 510.0 / denom).abs() < f32::EPSILON);
+    }
+
+    #[rstest]
+    fn low_pass_filter_max_cutoff_does_not_panic(
+        mut spectrum_container: SpectrumContainer,
+        mut config: SpectrometerConfig,
+    ) {
+        config.postprocessing_config.spectrum_filter_active = true;
+        for cutoff in [1.0, 2.0] {
+            config.postprocessing_config.spectrum_filter_cutoff = cutoff;
+            spectrum_container.update_spectrum(SpectrumRgb::from_element(100, 0.5), &config);
+            assert!(
+                spectrum_container
+                    .spectrum
+                    .iter()
+                    .all(|v| v.is_finite() && *v >= 0.0)
+            );
+        }
+    }
+
+    #[rstest]
+    fn zero_reference_cleared_on_dimension_change_after_clear_buffer(
+        mut spectrum_container: SpectrumContainer,
+        config: SpectrometerConfig,
+    ) {
+        spectrum_container.update_spectrum(SpectrumRgb::from_element(100, 0.5), &config);
+        spectrum_container.set_zero_reference();
+        assert!(spectrum_container.has_zero_reference());
+
+        spectrum_container.clear_buffer();
+        spectrum_container.update_spectrum(SpectrumRgb::from_element(200, 0.5), &config);
+
+        assert!(!spectrum_container.has_zero_reference());
+        assert_eq!(spectrum_container.spectrum.ncols(), 200);
+    }
+
+    #[rstest]
+    fn set_calibration_handles_zero_intensity(
+        mut spectrum_container: SpectrumContainer,
+        mut config: SpectrometerConfig,
+    ) {
+        config.reference_config.reference = Some(vec![
+            SpectrumPoint {
+                wavelength: 400.0,
+                value: 1.0,
+            },
+            SpectrumPoint {
+                wavelength: 700.0,
+                value: 1.0,
+            },
+        ]);
+        let mut input = SpectrumRgb::from_element(10, 0.5);
+        input.set_column(0, &nalgebra::Vector3::new(0.0, 0.0, 0.0));
+        spectrum_container.update_spectrum(input, &config);
+
+        spectrum_container
+            .set_calibration(&mut config.spectrum_calibration, &config.reference_config);
+        let scaling = config.spectrum_calibration.scaling.as_ref().unwrap();
+        assert_eq!(scaling[0], 0.0);
+        assert!(scaling.iter().all(|v| v.is_finite()));
+    }
 }
