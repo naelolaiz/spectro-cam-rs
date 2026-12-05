@@ -89,6 +89,14 @@ impl SpectrumContainer {
         }
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.spectrum.ncols() == 0
+    }
+
+    pub fn len(&self) -> usize {
+        self.spectrum.ncols()
+    }
+
     pub fn clear_buffer(&mut self) {
         self.spectrum_buffer.clear();
     }
@@ -104,7 +112,7 @@ impl SpectrumContainer {
         }
     }
 
-    pub fn update_spectrum(&mut self, mut spectrum: SpectrumRgb, config: &SpectrometerConfig) {
+    pub fn update_spectrum(&mut self, spectrum: SpectrumRgb, config: &SpectrometerConfig) {
         let ncols = spectrum.ncols();
 
         // Clear buffer and zero reference on dimension change
@@ -119,23 +127,33 @@ impl SpectrumContainer {
             self.zero_reference = None;
         }
 
-        if config.spectrum_calibration.linearize != Linearize::Off {
-            spectrum
-                .iter_mut()
-                .for_each(|v| *v = config.spectrum_calibration.linearize.linearize(*v));
-        }
-
         self.spectrum_buffer.push_front(spectrum);
-        self.spectrum_buffer
-            .truncate(config.postprocessing_config.spectrum_buffer_size);
+        self.recompute(config);
+    }
 
-        let mut combined_buffer = self
-            .spectrum_buffer
-            .iter()
-            .cloned()
-            .reduce(|a, b| a + b)
-            .map(|s| s / self.spectrum_buffer.len() as f32)
-            .unwrap_or(SpectrumRgb::from_element(ncols, 0.));
+    /// Recomputes the processed spectrum from the buffered raw frames using the current config.
+    pub fn recompute(&mut self, config: &SpectrometerConfig) {
+        self.spectrum_buffer
+            .truncate(config.postprocessing_config.spectrum_buffer_size.max(1));
+
+        let Some(first) = self.spectrum_buffer.front() else {
+            return;
+        };
+        let ncols = first.ncols();
+
+        let mut combined_buffer = SpectrumRgb::zeros(ncols);
+        if config.spectrum_calibration.linearize != Linearize::Off {
+            for frame in &self.spectrum_buffer {
+                for (dst, &src) in combined_buffer.iter_mut().zip(frame.iter()) {
+                    *dst += config.spectrum_calibration.linearize.linearize(src);
+                }
+            }
+        } else {
+            for frame in &self.spectrum_buffer {
+                combined_buffer += frame;
+            }
+        }
+        combined_buffer /= self.spectrum_buffer.len() as f32;
 
         combined_buffer.set_row(
             0,
@@ -195,7 +213,9 @@ impl SpectrumContainer {
             }
         }
 
-        if let Some(zero_reference) = self.zero_reference.as_ref() {
+        if let Some(zero_reference) = self.zero_reference.as_ref()
+            && zero_reference.ncols() == ncols
+        {
             current_spectrum -= zero_reference;
         }
 
@@ -211,24 +231,26 @@ impl SpectrumContainer {
 
         let spectrum: Vec<_> = self.spectrum.row(3).iter().cloned().collect();
 
-        let windows_size = config.view_config.peaks_dips_find_window * 2 + 1;
+        let find_window = config.view_config.peaks_dips_find_window.max(1);
+        let windows_size = find_window * 2 + 1;
         let mid_index = (windows_size - 1) / 2;
 
         for (i, win) in spectrum.as_slice().windows(windows_size).enumerate() {
             let (lower, upper) = win.split_at(mid_index);
+            let mid = win[mid_index];
 
-            if lower.iter().chain(upper[1..].iter()).all(|&v| {
-                if peaks {
-                    v < win[mid_index]
-                } else {
-                    v > win[mid_index]
-                }
-            }) {
+            let is_extremum = if peaks {
+                lower.iter().all(|&v| v <= mid) && upper[1..].iter().all(|&v| v < mid)
+            } else {
+                lower.iter().all(|&v| v >= mid) && upper[1..].iter().all(|&v| v > mid)
+            };
+
+            if is_extremum {
                 peaks_dips.push(SpectrumPoint {
                     wavelength: config
                         .spectrum_calibration
                         .get_wavelength_from_index(i + mid_index),
-                    value: win[mid_index],
+                    value: mid,
                 })
             }
         }
@@ -238,16 +260,20 @@ impl SpectrumContainer {
         let window = config.view_config.peaks_dips_unique_window;
 
         for peak_dip in &peaks_dips {
-            if peak_dip.value
-                == peaks_dips
-                    .iter()
-                    .filter(|sp| {
-                        sp.wavelength > peak_dip.wavelength - window / 2.
-                            && sp.wavelength < peak_dip.wavelength + window / 2.
-                    })
-                    .map(|sp| sp.value)
-                    .reduce(if peaks { f32::max } else { f32::min })
-                    .unwrap()
+            let best = peaks_dips
+                .iter()
+                .filter(|sp| {
+                    sp.wavelength > peak_dip.wavelength - window / 2.
+                        && sp.wavelength < peak_dip.wavelength + window / 2.
+                })
+                .map(|sp| sp.value)
+                .reduce(if peaks { f32::max } else { f32::min });
+
+            if let Some(best) = best
+                && peak_dip.value == best
+                && !filtered_peaks_dips.iter().any(|existing: &SpectrumPoint| {
+                    (existing.wavelength - peak_dip.wavelength).abs() < window / 2.
+                })
             {
                 filtered_peaks_dips.push(*peak_dip);
             }
@@ -345,6 +371,14 @@ impl SpectrumContainer {
 
     pub fn get_spectrum_max_value(&self) -> Option<f32> {
         self.spectrum.iter().cloned().reduce(f32::max)
+    }
+
+    pub fn get_channel_max_value(&self, channel_index: usize) -> Option<f32> {
+        self.spectrum
+            .row(channel_index)
+            .iter()
+            .copied()
+            .reduce(f32::max)
     }
 }
 

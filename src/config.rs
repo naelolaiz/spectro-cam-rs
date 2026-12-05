@@ -46,6 +46,7 @@ impl Linearize {
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
+#[serde(default)]
 pub struct ImportExportConfig {
     pub path: String,
 }
@@ -65,6 +66,7 @@ pub struct SpectrumPoint {
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
+#[serde(default)]
 pub struct ReferenceConfig {
     pub reference: Option<Vec<SpectrumPoint>>,
     pub scale: f32,
@@ -144,6 +146,7 @@ pub struct SpectrumWindow {
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone, Copy)]
+#[serde(default)]
 pub struct ViewConfig {
     pub image_scale: f32,
     pub draw_spectrum_r: bool,
@@ -185,6 +188,7 @@ impl Default for ViewConfig {
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(default)]
 pub struct ImageConfig {
     pub window: SpectrumWindow,
     pub flip: bool,
@@ -249,6 +253,7 @@ impl Display for GainPresets {
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(default)]
 pub struct SpectrumCalibration {
     pub low: SpectrumCalibrationPoint,
     pub high: SpectrumCalibrationPoint,
@@ -262,7 +267,7 @@ pub struct SpectrumCalibration {
 }
 
 impl SpectrumCalibration {
-    fn get_wavelength_delta(&self) -> f32 {
+    pub fn get_wavelength_delta(&self) -> f32 {
         let index_delta = self.high.index as f32 - self.low.index as f32;
         if index_delta.abs() <= f32::EPSILON {
             0.0
@@ -317,6 +322,7 @@ impl Default for SpectrumCalibration {
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(default)]
 pub struct PostprocessingConfig {
     pub spectrum_buffer_size: usize,
     pub spectrum_filter_active: bool,
@@ -334,6 +340,7 @@ impl Default for PostprocessingConfig {
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
 pub struct SpectrometerConfig {
     pub camera_id: usize,
     pub camera_format: Option<CameraFormat>,
