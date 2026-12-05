@@ -18,17 +18,23 @@ impl CalibrationWindow {
         egui::Window::new("Calibration")
             .open(&mut config.view_config.show_calibration_window)
             .show(ctx, |ui| {
+                let max_low_wavelength = config
+                    .spectrum_calibration
+                    .high
+                    .wavelength
+                    .saturating_sub(1)
+                    .max(200);
                 ui.add(
                     Slider::new(
                         &mut config.spectrum_calibration.low.wavelength,
-                        200..=config.spectrum_calibration.high.wavelength - 1,
+                        200..=max_low_wavelength,
                     )
                     .text("Low Wavelength"),
                 );
                 ui.add(
                     Slider::new(
                         &mut config.spectrum_calibration.low.index,
-                        0..=config.spectrum_calibration.high.index - 1,
+                        0..=config.spectrum_calibration.high.index.saturating_sub(1),
                     )
                     .text("Low Index"),
                 );
@@ -40,11 +46,12 @@ impl CalibrationWindow {
                     )
                     .text("High Wavelength"),
                 );
+                let max_high_index = (config.image_config.window.size.x as usize)
+                    .max(config.spectrum_calibration.low.index + 1);
                 ui.add(
                     Slider::new(
                         &mut config.spectrum_calibration.high.index,
-                        (config.spectrum_calibration.low.index + 1)
-                            ..=config.image_config.window.size.x as usize,
+                        (config.spectrum_calibration.low.index + 1)..=max_high_index,
                     )
                     .text("High Index"),
                 );

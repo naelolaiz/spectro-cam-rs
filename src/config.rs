@@ -95,17 +95,44 @@ impl ReferenceConfig {
 
     pub fn get_value_at_wavelength(&self, wavelength: f32) -> Option<f32> {
         self.reference.as_ref().map(|r| {
-            let mut sorted = r.clone();
-            sorted.sort_by(|a, b| a.wavelength.partial_cmp(&b.wavelength).unwrap());
-            let mut value = None;
-            for (rp1, rp2) in sorted.iter().zip(sorted[1..].iter()) {
-                if wavelength >= rp1.wavelength && wavelength <= rp2.wavelength {
-                    let a = (rp1.value - rp2.value) / (rp1.wavelength - rp2.wavelength);
-                    value = Some((a * wavelength + rp1.value - a * rp1.wavelength) * self.scale);
-                    break;
-                }
+            if r.len() < 2 || !wavelength.is_finite() {
+                return r
+                    .first()
+                    .filter(|p| p.wavelength == wavelength)
+                    .map_or(0.0, |p| p.value * self.scale);
             }
-            value.unwrap_or(0.)
+
+            let mut owned;
+            let sorted: &[SpectrumPoint] = if r.is_sorted_by(|a, b| a.wavelength <= b.wavelength) {
+                r
+            } else {
+                owned = r.clone();
+                owned.sort_by(|a, b| a.wavelength.total_cmp(&b.wavelength));
+                &owned
+            };
+
+            if wavelength < sorted[0].wavelength || wavelength > sorted[sorted.len() - 1].wavelength
+            {
+                return 0.0;
+            }
+
+            let idx = sorted.partition_point(|p| p.wavelength < wavelength);
+            if idx == 0 {
+                return sorted[0].value * self.scale;
+            }
+            if idx >= sorted.len() {
+                return sorted[sorted.len() - 1].value * self.scale;
+            }
+
+            let rp1 = sorted[idx - 1];
+            let rp2 = sorted[idx];
+            let dx = rp2.wavelength - rp1.wavelength;
+            if dx.abs() <= f32::EPSILON {
+                rp1.value * self.scale
+            } else {
+                let t = (wavelength - rp1.wavelength) / dx;
+                (rp1.value + (rp2.value - rp1.value) * t) * self.scale
+            }
         })
     }
 }
@@ -177,11 +204,12 @@ impl Default for ImageConfig {
 
 impl ImageConfig {
     pub fn clamp(&mut self, width: f32, height: f32) {
-        self.window.offset = self.window.offset.min(Vec2::new(width, height));
-        self.window.size = self
-            .window
-            .size
-            .min(Vec2::new(width, height) - self.window.offset);
+        let max_w = width.max(1.0);
+        let max_h = height.max(1.0);
+        self.window.offset.x = self.window.offset.x.clamp(0.0, max_w - 1.0);
+        self.window.offset.y = self.window.offset.y.clamp(0.0, max_h - 1.0);
+        self.window.size.x = self.window.size.x.clamp(1.0, max_w - self.window.offset.x);
+        self.window.size.y = self.window.size.y.clamp(1.0, max_h - self.window.offset.y);
     }
 }
 
@@ -235,8 +263,12 @@ pub struct SpectrumCalibration {
 
 impl SpectrumCalibration {
     fn get_wavelength_delta(&self) -> f32 {
-        (self.high.wavelength - self.low.wavelength) as f32
-            / (self.high.index - self.low.index) as f32
+        let index_delta = self.high.index as f32 - self.low.index as f32;
+        if index_delta.abs() <= f32::EPSILON {
+            0.0
+        } else {
+            (self.high.wavelength as f32 - self.low.wavelength as f32) / index_delta
+        }
     }
 
     pub fn get_wavelength_from_index(&self, index: usize) -> f32 {

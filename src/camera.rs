@@ -110,7 +110,7 @@ impl CameraThread {
                                         id: ThreadId::Camera,
                                         result: Err("Could not initialize camera".into()),
                                     })
-                                    .unwrap();
+                                    .ok();
                                 return;
                             }
                         };
@@ -122,7 +122,7 @@ impl CameraThread {
                                     id: ThreadId::Camera,
                                     result: Err("Could not open stream".into()),
                                 })
-                                .unwrap();
+                                .ok();
                             return;
                         };
 
@@ -131,7 +131,7 @@ impl CameraThread {
                                 id: ThreadId::Camera,
                                 result: Ok(()),
                             })
-                            .unwrap();
+                            .ok();
 
                         let mut inner_config = None;
 
@@ -176,7 +176,7 @@ impl CameraThread {
                                             id: ThreadId::Camera,
                                             result: Err("Could not poll for frame".into()),
                                         })
-                                        .unwrap();
+                                        .ok();
                                     return;
                                 }
                             };
@@ -188,14 +188,13 @@ impl CameraThread {
                                     frame = DynamicImage::ImageRgb8(frame).fliph().into_rgb8();
                                 }
                                 // Extract window
-                                let window = frame
-                                    .view(
-                                        cfg.window.offset.x as u32,
-                                        cfg.window.offset.y as u32,
-                                        cfg.window.size.x as u32,
-                                        cfg.window.size.y as u32,
-                                    )
-                                    .to_image();
+                                let frame_w = frame.width().max(1);
+                                let frame_h = frame.height().max(1);
+                                let x = (cfg.window.offset.x.max(0.0) as u32).min(frame_w - 1);
+                                let y = (cfg.window.offset.y.max(0.0) as u32).min(frame_h - 1);
+                                let w = (cfg.window.size.x.max(1.0) as u32).min(frame_w - x);
+                                let h = (cfg.window.size.y.max(1.0) as u32).min(frame_h - y);
+                                let window = frame.view(x, y, w, h).to_image();
                                 match window_tx.try_send(window) {
                                     Ok(_) => {}
                                     Err(TrySendError::Full(_)) => {
@@ -237,6 +236,15 @@ impl CameraThread {
                     pause_cvar.notify_one();
                 }
             }
+        }
+        if let Some(hdl) = join_handle.take() {
+            let (pause_lock, pause_cvar) = &*pause;
+            if let Ok(mut paused) = pause_lock.lock() {
+                *paused = false;
+                pause_cvar.notify_one();
+            }
+            exit_tx.send(Exit {}).ok();
+            hdl.join().ok();
         }
         log::debug!("Camera thread exiting");
     }

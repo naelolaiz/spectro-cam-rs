@@ -50,21 +50,18 @@ impl ImportExportWindow {
                     Button::new("Export Reference CSV"),
                 );
                 if export_reference_button.clicked() {
-                    let writer = csv::Writer::from_path(&config.import_export_config.path);
-                    match writer {
-                        Ok(mut writer) => {
+                    let result = csv::Writer::from_path(&config.import_export_config.path)
+                        .map_err(|e| e.to_string())
+                        .and_then(|mut writer| {
                             for p in config.reference_config.reference.as_ref().unwrap() {
-                                writer.serialize(p).unwrap();
+                                writer.serialize(p).map_err(|e| e.to_string())?;
                             }
-                            writer.flush().unwrap();
-                        }
-                        Err(e) => {
-                            last_error = Some(ThreadResult {
-                                id: ThreadId::Main,
-                                result: Err(e.to_string()),
-                            })
-                        }
-                    }
+                            writer.flush().map_err(|e| e.to_string())
+                        });
+                    last_error = Some(ThreadResult {
+                        id: ThreadId::Main,
+                        result,
+                    });
                 }
                 let delete_button = ui.add_enabled(
                     config.reference_config.reference.is_some(),
@@ -88,7 +85,7 @@ impl ImportExportWindow {
                 let export_button = ui.add(Button::new("Export Spectrum"));
                 if export_button.clicked() {
                     match spectrum_container.write_to_csv(
-                        &config.import_export_config.path.clone(),
+                        &config.import_export_config.path,
                         &config.spectrum_calibration,
                     ) {
                         Ok(()) => {

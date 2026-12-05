@@ -15,7 +15,9 @@ use nokhwa::utils::{CameraIndex, RequestedFormat, RequestedFormatType};
 use nokhwa::{Camera, query};
 use std::borrow::BorrowMut;
 use std::cmp::min;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+const CONTROLS_REFRESH_INTERVAL: Duration = Duration::from_millis(500);
 
 mod calibration;
 mod camera;
@@ -34,6 +36,7 @@ pub struct SpectrometerGui {
     paused: bool,
     camera_info: IndexMap<CameraIndex, crate::camera::CameraInfo>,
     camera_controls: Vec<CameraControl>,
+    last_controls_refresh: Option<Instant>,
     spectrum_container: SpectrumContainer,
     camera_config_tx: Sender<CameraEvent>,
     result_rx: Receiver<ThreadResult>,
@@ -65,6 +68,7 @@ impl SpectrometerGui {
             paused: false,
             camera_info: Default::default(),
             camera_controls: Default::default(),
+            last_controls_refresh: None,
             spectrum_container: SpectrumContainer::new(spectrum_rx),
             camera_config_tx,
             result_rx,
@@ -104,6 +108,9 @@ impl SpectrometerGui {
                 log::warn!("Could not query camera {}", info);
             }
         }
+        if !self.camera_info.is_empty() && self.config.camera_id >= self.camera_info.len() {
+            self.config.camera_id = 0;
+        }
     }
 
     fn send_config(&self) {
@@ -112,28 +119,37 @@ impl SpectrometerGui {
             .unwrap();
     }
 
-    fn start_stream(&mut self) {
+    fn start_stream(&mut self) -> bool {
+        let (Some((id, _)), Some(format)) = (
+            self.camera_info.get_index(self.config.camera_id),
+            self.config.camera_format,
+        ) else {
+            self.last_error = Some(ThreadResult {
+                id: ThreadId::Main,
+                result: Err("Choose a valid camera and format!".to_string()),
+            });
+            return false;
+        };
+        let id = id.clone();
         self.refresh_controls();
+        self.last_controls_refresh = Some(Instant::now());
         self.spectrum_container.clear_buffer();
         self.send_config();
         self.camera_config_tx
-            .send(CameraEvent::StartStream {
-                id: self
-                    .camera_info
-                    .get_index(self.config.camera_id)
-                    .unwrap()
-                    .0
-                    .clone(),
-                format: self.config.camera_format.unwrap(),
-            })
+            .send(CameraEvent::StartStream { id, format })
             .unwrap();
+        true
     }
 
     fn refresh_controls(&mut self) {
-        let camera_info = self.camera_info.get_index(self.config.camera_id).unwrap().1;
-        let requested_format = RequestedFormat::new::<RgbFormat>(RequestedFormatType::Exact(
-            self.config.camera_format.unwrap(),
-        ));
+        let Some((_, camera_info)) = self.camera_info.get_index(self.config.camera_id) else {
+            return;
+        };
+        let Some(camera_format) = self.config.camera_format else {
+            return;
+        };
+        let requested_format =
+            RequestedFormat::new::<RgbFormat>(RequestedFormatType::Exact(camera_format));
         match Camera::new(camera_info.info.index().clone(), requested_format) {
             Ok(cam) => {
                 self.camera_controls = cam
@@ -384,7 +400,15 @@ impl SpectrometerGui {
 
     fn draw_camera_control_window(&mut self, ui: &mut Ui) {
         if self.config.view_config.show_camera_control_window {
-            self.refresh_controls();
+            let should_refresh = self
+                .last_controls_refresh
+                .is_none_or(|last| last.elapsed() >= CONTROLS_REFRESH_INTERVAL);
+            if should_refresh {
+                self.refresh_controls();
+                self.last_controls_refresh = Some(Instant::now());
+            }
+        } else {
+            self.last_controls_refresh = None;
         }
         let changed_controls = self.camera_control_window.update(
             ui,
@@ -397,6 +421,7 @@ impl SpectrometerGui {
                 .unwrap();
             // New camera settings means changed input to the spectrum. Clear buffer
             self.spectrum_container.clear_buffer();
+            self.last_controls_refresh = None;
         }
     }
 
@@ -465,20 +490,20 @@ impl SpectrometerGui {
 
                 let connect_button = ui.button(if self.running { "Stop..." } else { "Start..." });
                 if connect_button.clicked() {
-                    if self.config.camera_format.is_some() {
+                    if self.running {
+                        self.stop_stream();
+                        self.running = false;
+                        self.paused = false;
+                    } else if let Some(camera_format) = self.config.camera_format {
                         // Clamp window values to camera-resolution
-                        let camera_format = self.config.camera_format.unwrap();
                         self.config
                             .image_config
                             .clamp(camera_format.width() as f32, camera_format.height() as f32);
 
-                        self.running = !self.running;
-                        self.paused = false;
-                        if self.running {
-                            self.start_stream();
-                        } else {
-                            self.stop_stream();
-                        };
+                        if self.start_stream() {
+                            self.running = true;
+                            self.paused = false;
+                        }
                     } else {
                         self.last_error = Some(ThreadResult {
                             id: ThreadId::Main,
@@ -551,7 +576,7 @@ impl SpectrometerGui {
         if self.running {
             if let Some(camera_format) = self.config.camera_format {
                 ui.request_repaint_after(Duration::from_millis(
-                    (1000 / camera_format.frame_rate()).into(),
+                    (1000 / camera_format.frame_rate().max(1)).into(),
                 ));
             } else {
                 ui.request_repaint();

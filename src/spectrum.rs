@@ -52,22 +52,23 @@ impl SpectrumCalculator {
     }
 
     pub fn process_window(window: &ImageBuffer<Rgb<u8>, Vec<u8>>) -> SpectrumRgb {
-        let columns = window.width();
+        let columns = window.width() as usize;
         let rows = window.height();
-        let max_value = rows * u8::MAX as u32 * 3;
+        if columns == 0 || rows == 0 {
+            return SpectrumRgb::zeros(columns);
+        }
+        let max_value = (rows * u8::MAX as u32 * 3) as f32;
 
-        window
-            .rows()
-            //.par_bridge()
-            .map(|r| {
-                SpectrumRgb::from_vec(
-                    r.flat_map(|p| p.channels().iter().map(|&v| v as f32))
-                        .collect::<Vec<f32>>(),
-                )
-            })
-            .reduce(|a, b| a + b)
-            .map(|s| s / max_value as f32)
-            .unwrap_or(SpectrumRgb::from_element(columns as usize, 0.))
+        let mut acc = SpectrumRgb::zeros(columns);
+        for row in window.rows() {
+            for (x, pixel) in row.enumerate() {
+                let channels = pixel.channels();
+                acc[(0, x)] += channels[0] as f32;
+                acc[(1, x)] += channels[1] as f32;
+                acc[(2, x)] += channels[2] as f32;
+            }
+        }
+        acc / max_value
     }
 }
 
@@ -111,6 +112,10 @@ impl SpectrumContainer {
             && s.ncols() != ncols
         {
             self.spectrum_buffer.clear();
+        }
+        if let Some(zero_ref) = &self.zero_reference
+            && zero_ref.ncols() != ncols
+        {
             self.zero_reference = None;
         }
 
@@ -166,21 +171,26 @@ impl SpectrumContainer {
             let cutoff = config
                 .postprocessing_config
                 .spectrum_filter_cutoff
-                .clamp(0.001, 1.);
+                .clamp(0.001, 0.999);
             let fs: Hertz<f32> = 2.0.hz();
             let f0: Hertz<f32> = cutoff.hz();
 
-            let coeffs =
-                Coefficients::<f32>::from_params(Type::LowPass, fs, f0, Q_BUTTERWORTH_F32).unwrap();
-            for mut channel in current_spectrum.row_iter_mut() {
-                let mut biquad = DirectForm2Transposed::<f32>::new(coeffs);
-                // Filter can make value negative so clamp to zero.
-                for sample in channel.iter_mut() {
-                    *sample = biquad.run(*sample).max(0.0);
+            match Coefficients::<f32>::from_params(Type::LowPass, fs, f0, Q_BUTTERWORTH_F32) {
+                Ok(coeffs) => {
+                    for mut channel in current_spectrum.row_iter_mut() {
+                        let mut biquad = DirectForm2Transposed::<f32>::new(coeffs);
+                        // Filter can make value negative so clamp to zero.
+                        for sample in channel.iter_mut() {
+                            *sample = biquad.run(*sample).max(0.0);
+                        }
+                        // Apply filter in reverse to compensate phase error
+                        for sample in channel.iter_mut().rev() {
+                            *sample = biquad.run(*sample).max(0.0);
+                        }
+                    }
                 }
-                // Apply filter in reverse to compensate phase error
-                for sample in channel.iter_mut().rev() {
-                    *sample = biquad.run(*sample).max(0.0);
+                Err(e) => {
+                    log::warn!("Could not compute low-pass filter coefficients: {e:?}");
                 }
             }
         }
@@ -275,12 +285,17 @@ impl SpectrumContainer {
                 .row(3)
                 .iter()
                 .enumerate()
-                .map(|(i, v)| {
+                .map(|(i, &v)| {
                     let wavelength = calibration.get_wavelength_from_index(i);
                     let ref_value = reference_config
                         .get_value_at_wavelength(wavelength)
-                        .unwrap();
-                    ref_value / v
+                        .unwrap_or(0.0);
+                    if v > f32::EPSILON && ref_value.is_finite() {
+                        let factor = ref_value / v;
+                        if factor.is_finite() { factor } else { 0.0 }
+                    } else {
+                        0.0
+                    }
                 })
                 .collect(),
         );
@@ -300,20 +315,15 @@ impl SpectrumContainer {
 
     pub fn write_to_csv(
         &self,
-        path: &String,
+        path: &str,
         calibration: &SpectrumCalibration,
     ) -> Result<(), String> {
-        let writer = csv::Writer::from_path(path);
-        match writer {
-            Ok(mut writer) => {
-                for p in self.spectrum_to_point_vec(calibration) {
-                    writer.serialize(p).unwrap();
-                }
-                writer.flush().unwrap();
-                Ok(())
-            }
-            Err(e) => Err(e.to_string()),
+        let mut writer = csv::Writer::from_path(path).map_err(|e| e.to_string())?;
+        for p in self.spectrum_to_point_vec(calibration) {
+            writer.serialize(p).map_err(|e| e.to_string())?;
         }
+        writer.flush().map_err(|e| e.to_string())?;
+        Ok(())
     }
 
     fn spectrum_to_point_vec(&self, calibration: &SpectrumCalibration) -> Vec<SpectrumExportPoint> {

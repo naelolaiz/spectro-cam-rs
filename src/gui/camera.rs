@@ -27,6 +27,12 @@ impl CameraWindow {
         ctx: &Context,
         config: &mut crate::config::SpectrometerConfig,
     ) -> bool {
+        let Some(camera_format) = config.camera_format else {
+            return false;
+        };
+        let max_w = (camera_format.width() as f32).max(1.0);
+        let max_h = (camera_format.height() as f32).max(1.0);
+
         self.check_for_new_frame(ctx);
 
         let mut window_config_changed = false;
@@ -55,10 +61,8 @@ impl CameraWindow {
                         let painter = ui.painter();
                         let image_rect = image_response.rect;
                         let image_origin = image_rect.min;
-                        let scale = Vec2::new(
-                            image_rect.width() / config.camera_format.unwrap().width() as f32,
-                            image_rect.height() / config.camera_format.unwrap().height() as f32,
-                        );
+                        let scale =
+                            Vec2::new(image_rect.width() / max_w, image_rect.height() / max_h);
                         let window_rect = Rect::from_min_size(
                             image_origin + config.image_config.window.offset * scale,
                             config.image_config.window.size * scale,
@@ -81,7 +85,7 @@ impl CameraWindow {
                         .add(
                             Slider::new(
                                 &mut config.image_config.window.offset.x,
-                                1.0..=(config.camera_format.unwrap().width() as f32 - 1.),
+                                0.0..=(max_w - 1.0).max(0.0),
                             )
                             .step_by(1.)
                             .text("Offset X"),
@@ -91,7 +95,7 @@ impl CameraWindow {
                         .add(
                             Slider::new(
                                 &mut config.image_config.window.offset.y,
-                                1.0..=(config.camera_format.unwrap().height() as f32 - 1.),
+                                0.0..=(max_h - 1.0).max(0.0),
                             )
                             .step_by(1.)
                             .text("Offset Y"),
@@ -102,9 +106,7 @@ impl CameraWindow {
                         .add(
                             Slider::new(
                                 &mut config.image_config.window.size.x,
-                                1.0..=(config.camera_format.unwrap().width() as f32
-                                    - config.image_config.window.offset.x
-                                    - 1.),
+                                1.0..=(max_w - config.image_config.window.offset.x).max(1.0),
                             )
                             .step_by(1.)
                             .text("Size X"),
@@ -114,9 +116,7 @@ impl CameraWindow {
                         .add(
                             Slider::new(
                                 &mut config.image_config.window.size.y,
-                                1.0..=(config.camera_format.unwrap().height() as f32
-                                    - config.image_config.window.offset.y
-                                    - 1.),
+                                1.0..=(max_h - config.image_config.window.offset.y).max(1.0),
                             )
                             .step_by(1.)
                             .text("Size Y"),
@@ -127,6 +127,7 @@ impl CameraWindow {
                 changed |= ui.checkbox(&mut config.image_config.flip, "Flip").changed();
 
                 if changed {
+                    config.image_config.clamp(max_w, max_h);
                     self.camera_config_change_pending = true;
                 }
 

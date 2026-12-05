@@ -42,13 +42,14 @@ impl CameraControlWindow {
                                     if ui.button("Reset").clicked() {
                                         value_setter = Some(ControlValueSetter::Integer(*default));
                                     }
-                                    if ui
-                                        .add(
-                                            Slider::new(&mut value, (*min + 1)..=(*max - 1))
-                                                .step_by(*step as f64)
-                                                .text(ctrl.name()),
-                                        )
-                                        .changed()
+                                    if *min <= *max
+                                        && ui
+                                            .add(
+                                                Slider::new(&mut value, *min..=*max)
+                                                    .step_by(*step as f64)
+                                                    .text(ctrl.name()),
+                                            )
+                                            .changed()
                                     {
                                         value_setter = Some(ControlValueSetter::Integer(value));
                                     }

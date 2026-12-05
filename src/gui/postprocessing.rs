@@ -3,7 +3,7 @@ use egui::{Context, Slider};
 /// The allowed range of number of camera frames to average over when computing the spectrum.
 const SPECTRUM_BUFFER_SIZE_RANGE: std::ops::RangeInclusive<usize> = 1..=100;
 
-const SPECTRUM_FILTER_CUTOFF_RANGE: std::ops::RangeInclusive<f32> = 0.001..=1.0;
+const SPECTRUM_FILTER_CUTOFF_RANGE: std::ops::RangeInclusive<f32> = 0.001..=0.999;
 
 pub struct PostProcessingWindow {}
 
