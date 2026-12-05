@@ -495,4 +495,14 @@ mod tests {
         assert_eq!(ic.window.offset, Vec2::new(639., 479.));
         assert_eq!(ic.window.size, Vec2::new(1., 1.));
     }
+
+    #[test]
+    fn spectrum_calibration_delta_is_consistent_with_wavelength_mapping() {
+        let cal = SpectrumCalibration::default();
+        let delta = cal.get_wavelength_delta();
+        assert!(delta > 0.0);
+        let w0 = cal.get_wavelength_from_index(100);
+        let w1 = cal.get_wavelength_from_index(101);
+        assert!(((w1 - w0) - delta).abs() < 1e-5);
+    }
 }

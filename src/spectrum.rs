@@ -511,4 +511,65 @@ mod tests {
         assert_eq!(scaling[0], 0.0);
         assert!(scaling.iter().all(|v| v.is_finite()));
     }
+
+    #[rstest]
+    fn recompute_updates_live_without_new_frames(
+        mut spectrum_container: SpectrumContainer,
+        mut config: SpectrometerConfig,
+    ) {
+        spectrum_container.update_spectrum(SpectrumRgb::from_element(10, 0.5), &config);
+        let initial_r = spectrum_container.spectrum[(0, 0)];
+        assert!((initial_r - 0.5).abs() < f32::EPSILON);
+
+        config.spectrum_calibration.gain_r = 2.0;
+        spectrum_container.recompute(&config);
+        assert!((spectrum_container.spectrum[(0, 0)] - 1.0).abs() < f32::EPSILON);
+
+        config.spectrum_calibration.gain_r = 1.0;
+        config.spectrum_calibration.linearize = Linearize::SRgb;
+        spectrum_container.recompute(&config);
+        assert!(spectrum_container.spectrum[(0, 0)] < initial_r);
+
+        config.spectrum_calibration.linearize = Linearize::Off;
+        config.postprocessing_config.spectrum_filter_active = true;
+        config.postprocessing_config.spectrum_filter_cutoff = 0.25;
+        spectrum_container.recompute(&config);
+        assert!(spectrum_container.spectrum[(0, 0)].is_finite());
+
+        config.postprocessing_config.spectrum_filter_active = false;
+        spectrum_container.recompute(&config);
+        spectrum_container.set_zero_reference();
+        spectrum_container.recompute(&config);
+        assert!(spectrum_container.spectrum[(3, 0)].abs() < 1e-6);
+    }
+
+    #[rstest]
+    fn peaks_and_dips_detects_flat_top_and_ignores_flat_baseline(
+        mut spectrum_container: SpectrumContainer,
+        mut config: SpectrometerConfig,
+    ) {
+        config.view_config.peaks_dips_find_window = 1;
+        spectrum_container.update_spectrum(SpectrumRgb::from_element(10, 0.0), &config);
+        assert!(
+            spectrum_container
+                .spectrum_to_peaks_and_dips(true, &config)
+                .is_empty()
+        );
+        assert!(
+            spectrum_container
+                .spectrum_to_peaks_and_dips(false, &config)
+                .is_empty()
+        );
+
+        let vals = [0.1_f32, 0.3, 0.8, 1.0, 1.0, 0.8, 0.3, 0.1];
+        spectrum_container.clear_buffer();
+        spectrum_container.update_spectrum(SpectrumRgb::from_fn(8, |_, j| vals[j]), &config);
+
+        let peaks = spectrum_container.spectrum_to_peaks_and_dips(true, &config);
+        assert_eq!(peaks.len(), 1);
+        assert!((peaks[0].value - 1.0).abs() < 1e-6);
+
+        config.view_config.peaks_dips_unique_window = 0.0;
+        let _ = spectrum_container.spectrum_to_peaks_and_dips(true, &config);
+    }
 }
