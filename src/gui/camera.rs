@@ -1,6 +1,6 @@
 use crate::camera::SharedFrameBuffer;
 use egui::{
-    Button, Color32, ColorImage, Context, CornerRadius, Rect, Sense, Slider, Stroke, TextureHandle,
+    Button, Color32, ColorImage, Context, CornerRadius, Rect, Slider, Stroke, TextureHandle,
     UiBuilder, Vec2,
 };
 use image::EncodableLayout;
@@ -132,17 +132,22 @@ impl CameraWindow {
                 }
 
                 ui.separator();
-                let update_config_button = ui.add(Button::new("Update Config").sense(
-                    if self.camera_config_change_pending {
-                        Sense::click()
-                    } else {
-                        Sense::hover()
-                    },
-                ));
-                if update_config_button.clicked() {
-                    self.camera_config_change_pending = false;
-                    window_config_changed = true;
-                }
+                ui.horizontal(|ui| {
+                    let update_config_button = ui.add_enabled(
+                        self.camera_config_change_pending,
+                        Button::new("Update Config"),
+                    );
+                    if update_config_button.clicked() {
+                        self.camera_config_change_pending = false;
+                        window_config_changed = true;
+                    }
+                    if ui.button("Full Width").clicked() {
+                        config.image_config.window.offset.x = 0.0;
+                        config.image_config.window.size.x = max_w;
+                        config.image_config.clamp(max_w, max_h);
+                        self.camera_config_change_pending = true;
+                    }
+                });
             });
         window_config_changed
     }

@@ -79,6 +79,7 @@ impl SpectrometerGui {
     }
 
     fn query_cameras(&mut self) {
+        self.camera_info.clear();
         for info in query(ApiBackend::Auto).unwrap_or_default().iter() {
             for format_type in crate::camera::CameraInfo::get_default_camera_format_types() {
                 match Camera::new(
@@ -110,6 +111,15 @@ impl SpectrometerGui {
         }
         if !self.camera_info.is_empty() && self.config.camera_id >= self.camera_info.len() {
             self.config.camera_id = 0;
+        }
+        if let Some((_, info)) = self.camera_info.get_index(self.config.camera_id) {
+            if let Some(fmt) = self.config.camera_format
+                && !info.formats.contains(&fmt)
+            {
+                self.config.camera_format = None;
+            }
+        } else {
+            self.config.camera_format = None;
         }
     }
 
@@ -186,6 +196,15 @@ impl SpectrometerGui {
         egui::CentralPanel::default().show_inside(ui, |ui| {
             Plot::new("Spectrum")
                 .legend(Legend::default())
+                .x_axis_label("Wavelength (nm)")
+                .y_axis_label("Intensity")
+                .label_formatter(|name, value| {
+                    if name.is_empty() {
+                        format!("{:.1} nm\n{:.4}", value.x, value.y)
+                    } else {
+                        format!("{name}\n{:.1} nm\n{:.4}", value.x, value.y)
+                    }
+                })
                 .show(ui, |plot_ui| {
                     if self.config.view_config.draw_spectrum_r {
                         plot_ui.line(
@@ -231,7 +250,7 @@ impl SpectrometerGui {
                     if self.config.view_config.draw_peaks || self.config.view_config.draw_dips {
                         let max_spectrum_value = self
                             .spectrum_container
-                            .get_spectrum_max_value()
+                            .get_channel_max_value(3)
                             .unwrap_or_default();
 
                         if self.config.view_config.draw_peaks {
@@ -350,7 +369,7 @@ impl SpectrometerGui {
                             peak_dip.value - (max_spectrum_value * 0.01)
                         },
                     ),
-                    format!("{}", peak_dip.wavelength as u32),
+                    format!("{:.1}", peak_dip.wavelength),
                 )
                 .color(if peaks {
                     Color32::LIGHT_RED
@@ -431,7 +450,9 @@ impl SpectrometerGui {
         self.calibration_window
             .update(ui, &mut self.config, &mut self.spectrum_container);
 
-        self.postprocessing_window.update(ui, &mut self.config);
+        if self.postprocessing_window.update(ui, &mut self.config) {
+            self.spectrum_container.recompute(&self.config);
+        }
 
         self.draw_camera_control_window(ui);
 
@@ -457,17 +478,34 @@ impl SpectrometerGui {
                     ))
                     .show_ui(ui, |ui| {
                         if !self.running {
+                            let mut camera_changed = false;
                             for (i, (_camera_index, camera_info)) in
                                 self.camera_info.iter().enumerate()
                             {
-                                ui.selectable_value(
-                                    &mut self.config.camera_id,
-                                    i,
-                                    format!("{}: {}", i, camera_info.info.human_name()),
-                                );
+                                camera_changed |= ui
+                                    .selectable_value(
+                                        &mut self.config.camera_id,
+                                        i,
+                                        format!("{}: {}", i, camera_info.info.human_name()),
+                                    )
+                                    .changed();
+                            }
+                            if camera_changed
+                                && let Some((_, info)) =
+                                    self.camera_info.get_index(self.config.camera_id)
+                                && let Some(fmt) = self.config.camera_format
+                                && !info.formats.contains(&fmt)
+                            {
+                                self.config.camera_format = None;
                             }
                         }
                     });
+                if ui
+                    .add_enabled(!self.running, egui::Button::new("Refresh"))
+                    .clicked()
+                {
+                    self.query_cameras();
+                }
                 ComboBox::from_id_salt("cb_camera_format")
                     .selected_text(match self.config.camera_format {
                         None => "".to_string(),

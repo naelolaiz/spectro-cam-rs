@@ -12,32 +12,43 @@ impl PostProcessingWindow {
         Self {}
     }
 
-    pub fn update(&mut self, ctx: &Context, config: &mut crate::config::SpectrometerConfig) {
+    pub fn update(
+        &mut self,
+        ctx: &Context,
+        config: &mut crate::config::SpectrometerConfig,
+    ) -> bool {
+        let mut recompute = false;
         egui::Window::new("Postprocessing")
             .open(&mut config.view_config.show_postprocessing_window)
             .show(ctx, |ui| {
-                ui.add(
-                    Slider::new(
-                        &mut config.postprocessing_config.spectrum_buffer_size,
-                        SPECTRUM_BUFFER_SIZE_RANGE,
+                recompute |= ui
+                    .add(
+                        Slider::new(
+                            &mut config.postprocessing_config.spectrum_buffer_size,
+                            SPECTRUM_BUFFER_SIZE_RANGE,
+                        )
+                        .text("Averaging Buffer Size"),
                     )
-                    .text("Averaging Buffer Size"),
-                );
+                    .changed();
                 ui.separator();
                 ui.horizontal(|ui| {
-                    ui.checkbox(
-                        &mut config.postprocessing_config.spectrum_filter_active,
-                        "Low-Pass Filter",
-                    );
-                    ui.add_enabled(
-                        config.postprocessing_config.spectrum_filter_active,
-                        Slider::new(
-                            &mut config.postprocessing_config.spectrum_filter_cutoff,
-                            SPECTRUM_FILTER_CUTOFF_RANGE,
+                    recompute |= ui
+                        .checkbox(
+                            &mut config.postprocessing_config.spectrum_filter_active,
+                            "Low-Pass Filter",
                         )
-                        .logarithmic(true)
-                        .text("Cutoff"),
-                    );
+                        .changed();
+                    recompute |= ui
+                        .add_enabled(
+                            config.postprocessing_config.spectrum_filter_active,
+                            Slider::new(
+                                &mut config.postprocessing_config.spectrum_filter_cutoff,
+                                SPECTRUM_FILTER_CUTOFF_RANGE,
+                            )
+                            .logarithmic(true)
+                            .text("Cutoff"),
+                        )
+                        .changed();
                 });
                 ui.separator();
                 ui.add_enabled(
@@ -75,5 +86,6 @@ impl PostProcessingWindow {
                     ),
                 );
             });
+        recompute
     }
 }

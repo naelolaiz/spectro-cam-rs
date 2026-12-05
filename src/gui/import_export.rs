@@ -20,6 +20,7 @@ impl ImportExportWindow {
         spectrum_container: &mut crate::spectrum::SpectrumContainer,
     ) -> Option<ThreadResult> {
         let mut last_error = None;
+        let mut use_current_as_reference = false;
         egui::Window::new("Import/Export")
             .open(&mut config.view_config.show_import_export_window)
             .show(ctx, |ui| {
@@ -44,6 +45,17 @@ impl ImportExportWindow {
                             });
                         }
                     };
+                }
+                let use_current_button = ui.add_enabled(
+                    !spectrum_container.is_empty(),
+                    Button::new("Use Current Spectrum as Reference"),
+                );
+                if use_current_button.clicked() {
+                    use_current_as_reference = true;
+                    last_error = Some(ThreadResult {
+                        id: ThreadId::Main,
+                        result: Ok(()),
+                    });
                 }
                 let export_reference_button = ui.add_enabled(
                     config.reference_config.reference.is_some(),
@@ -103,6 +115,10 @@ impl ImportExportWindow {
                     }
                 }
             });
+        if use_current_as_reference {
+            config.reference_config.reference =
+                Some(spectrum_container.get_spectrum_channel(3, config));
+        }
         last_error
     }
 }

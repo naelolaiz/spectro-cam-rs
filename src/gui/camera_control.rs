@@ -1,8 +1,26 @@
-use egui::{Color32, Context, Slider};
+use egui::{ComboBox, Context, Slider};
 use log::debug;
 use nokhwa::utils::{
     CameraControl, ControlValueDescription, ControlValueSetter, KnownCameraControl,
 };
+
+fn default_setter(desc: &ControlValueDescription) -> Option<ControlValueSetter> {
+    match desc {
+        ControlValueDescription::IntegerRange { default, .. } => {
+            Some(ControlValueSetter::Integer(*default))
+        }
+        ControlValueDescription::FloatRange { default, .. } => {
+            Some(ControlValueSetter::Float(*default))
+        }
+        ControlValueDescription::Boolean { default, .. } => {
+            Some(ControlValueSetter::Boolean(*default))
+        }
+        ControlValueDescription::Enum { default, .. } => {
+            Some(ControlValueSetter::EnumValue(*default))
+        }
+        _ => None,
+    }
+}
 
 pub struct CameraControlWindow {}
 
@@ -22,10 +40,13 @@ impl CameraControlWindow {
         egui::Window::new("Camera Controls")
             .open(show_window)
             .show(ctx, |ui| {
-                ui.colored_label(
-                    Color32::YELLOW,
-                    "⚠ Opening this window can increase load. ⚠",
-                );
+                if !camera_controls.is_empty() && ui.button("Reset All").clicked() {
+                    for ctrl in camera_controls {
+                        if let Some(setter) = default_setter(ctrl.description()) {
+                            changed_controls.push((ctrl.control(), setter));
+                        }
+                    }
+                }
                 for ctrl in camera_controls {
                     let mut value_setter = None;
                     match ctrl.value() {
@@ -56,6 +77,32 @@ impl CameraControlWindow {
                                 });
                             }
                         }
+                        ControlValueSetter::Float(mut value) => {
+                            if let ControlValueDescription::FloatRange {
+                                min,
+                                max,
+                                value: _,
+                                step,
+                                default,
+                            } = ctrl.description()
+                            {
+                                ui.horizontal(|ui| {
+                                    if ui.button("Reset").clicked() {
+                                        value_setter = Some(ControlValueSetter::Float(*default));
+                                    }
+                                    if *min <= *max {
+                                        let mut slider =
+                                            Slider::new(&mut value, *min..=*max).text(ctrl.name());
+                                        if *step > 0.0 {
+                                            slider = slider.step_by(*step);
+                                        }
+                                        if ui.add(slider).changed() {
+                                            value_setter = Some(ControlValueSetter::Float(value));
+                                        }
+                                    }
+                                });
+                            }
+                        }
                         ControlValueSetter::Boolean(mut value) => {
                             if let ControlValueDescription::Boolean { default, .. } =
                                 ctrl.description()
@@ -67,6 +114,36 @@ impl CameraControlWindow {
                                     if ui.checkbox(&mut value, ctrl.name()).changed() {
                                         value_setter = Some(ControlValueSetter::Boolean(value))
                                     }
+                                });
+                            }
+                        }
+                        ControlValueSetter::EnumValue(mut value) => {
+                            if let ControlValueDescription::Enum {
+                                possible, default, ..
+                            } = ctrl.description()
+                            {
+                                ui.horizontal(|ui| {
+                                    if ui.button("Reset").clicked() {
+                                        value_setter =
+                                            Some(ControlValueSetter::EnumValue(*default));
+                                    }
+                                    ComboBox::from_label(ctrl.name())
+                                        .selected_text(format!("{value}"))
+                                        .show_ui(ui, |ui| {
+                                            for &opt in possible {
+                                                if ui
+                                                    .selectable_value(
+                                                        &mut value,
+                                                        opt,
+                                                        format!("{opt}"),
+                                                    )
+                                                    .changed()
+                                                {
+                                                    value_setter =
+                                                        Some(ControlValueSetter::EnumValue(value));
+                                                }
+                                            }
+                                        });
                                 });
                             }
                         }
