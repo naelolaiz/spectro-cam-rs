@@ -8,6 +8,36 @@ I use it with my [i-PhosHD][iphos] low-budget spectrometer.
 
 ![Screenshot](res/screenshot.png)
 
+## Visible Spectrum Color Examples
+
+Measurements taken using a "Little Garden" spectrometer (AliExpress):
+
+Calibration with a fluorescent lamp:
+
+![Calibration with a fluorescent lamp](res/fluorescent_tube_color_screenshot.png)
+
+### LEDs
+
+- Red LED:
+  ![Red LED](res/red_led.png)
+- Green LED:
+  ![Green LED](res/green_led.png)
+- Blue LED:
+  ![Blue LED](res/blue_led.png)
+- Yellow LED:
+  ![Yellow LED](res/yellow_led.png)
+- White LED:
+  ![White LED](res/white_led.png)
+
+### Lasers
+
+- Blue laser (448 nm):
+  ![Blue laser 448 nm](res/blue_laser_448nm.png)
+- Green laser (531 nm):
+  ![Green laser 531 nm](res/green_laser_531nm.png)
+- Red laser (659 nm):
+  ![Red laser 659 nm](res/red_laser_659nm.png)
+
 # Features
 
   - Adjustable webcam picture window size
